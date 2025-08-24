@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Sheet Finance Tracker</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for creating charts -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- SheetJS/xlsx for exporting to Excel -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.17.5/xlsx.full.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { 
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc; /* Lighter slate background */
+        }
+        .header-income { background-color: #10b981; color: white; } /* Emerald */
+        .header-expense { background-color: #f43f5e; color: white; } /* Rose */
+        .header-balance { background-color: #3b82f6; color: white; } /* Blue */
+        .total-row { background-color: #f1f5f9; font-weight: 600; } /* Slate */
+        .input-field { 
+            border-radius: 0.5rem; 
+            border: 1px solid #cbd5e1; 
+            padding: 0.75rem 1rem; 
+            width: 100%;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .input-field:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.4);
+        }
+        .btn { 
+            padding: 0.6rem 1.2rem; 
+            border-radius: 0.5rem; 
+            font-weight: 600; 
+            transition: all 0.2s; 
+            cursor: pointer; 
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+        .btn-primary { background-color: #3b82f6; color: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .btn-primary:hover { background-color: #2563eb; transform: translateY(-1px); box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .btn-secondary { background-color: #10b981; color: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .btn-secondary:hover { background-color: #059669; transform: translateY(-1px); box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .btn-danger { background-color: #ef4444; color: white; }
+        .btn-danger:hover { background-color: #dc2626; }
+        .modal-backdrop { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.5); display: flex; justify-content: center; align-items: center; z-index: 50; backdrop-filter: blur(4px); }
+        .modal-content { background-color: white; padding: 2rem; border-radius: 0.75rem; box-shadow: 0 10px 15px rgba(0, 0, 0, 0.1); width: 90%; max-width: 500px; transform: scale(0.95); opacity: 0; animation: fadeInScale 0.2s forwards ease-out; }
+        @keyframes fadeInScale {
+            to { transform: scale(1); opacity: 1; }
+        }
+        .sheet-tab { padding: 0.75rem 1.25rem; border-radius: 0.5rem 0.5rem 0 0; cursor: pointer; border: 1px solid transparent; border-bottom: none; color: #475569; font-weight: 500;}
+        .sheet-tab:hover { background-color: #e2e8f0; }
+        .sheet-tab.active { background-color: white; font-weight: 600; color: #3b82f6; border-color: #e2e8f0; border-bottom: 2px solid white; margin-bottom: -1px; }
+        .card { background-color: white; border-radius: 0.75rem; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1); }
+    </style>
+</head>
+<body class="bg-slate-100 p-4 sm:p-6 lg:p-8">
+    <div class="max-w-7xl mx-auto">
+        <h1 class="text-4xl font-bold text-slate-800 mb-6 text-center">Multi-Sheet Finance Tracker</h1>
+
+        <!-- Sheet Tabs Navigation -->
+        <div class="flex items-center border-b border-slate-300 mb-6">
+            <div id="sheet-tabs-container" class="flex items-center">
+                <!-- Sheet tabs will be dynamically inserted here -->
+            </div>
+            <button id="manage-sheets-btn" class="ml-4 btn btn-primary">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path d="M7 3a1 1 0 000 2h6a1 1 0 100-2H7zM4 7a1 1 0 011-1h10a1 1 0 110 2H5a1 1 0 01-1-1zM2 11a1 1 0 011-1h14a1 1 0 110 2H3a1 1 0 01-1-1z" /></svg>
+                Manage Sheets
+            </button>
+        </div>
+
+        <!-- Main Grid Layout -->
+        <div id="main-content" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Left Column: Input Form and Monthly Summary -->
+            <div class="lg:col-span-1 flex flex-col gap-6">
+                <div class="card p-6">
+                    <h2 class="text-xl font-semibold text-slate-700 mb-4">Add New Entry</h2>
+                    <form id="finance-form" class="space-y-4">
+                        <div>
+                            <label for="date" class="block text-sm font-medium text-slate-600">Date</label>
+                            <input type="date" id="date" class="input-field mt-1" required>
+                        </div>
+                        <div>
+                            <label for="income" class="block text-sm font-medium text-slate-600">Daily Income</label>
+                            <input type="number" id="income" placeholder="e.g., 1500" class="input-field mt-1" required>
+                        </div>
+                        <div id="dynamic-expense-fields" class="space-y-4"></div>
+                        <button type="submit" class="btn btn-primary w-full">
+                           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" /></svg>
+                            Add Entry
+                        </button>
+                    </form>
+                </div>
+                <div class="card p-6">
+                    <h2 class="text-xl font-semibold text-slate-700 mb-4">Sheet Summary</h2>
+                    <div class="space-y-3">
+                        <div class="flex justify-between items-center p-4 bg-emerald-50 rounded-lg"><span class="font-medium text-emerald-800">Total Income:</span><span id="monthly-income" class="font-bold text-emerald-800 text-lg">0.00</span></div>
+                        <div class="flex justify-between items-center p-4 bg-rose-50 rounded-lg"><span class="font-medium text-rose-800">Total Expenses:</span><span id="monthly-expenses" class="font-bold text-rose-800 text-lg">0.00</span></div>
+                        <div class="flex justify-between items-center p-4 bg-blue-50 rounded-lg"><span class="font-medium text-blue-800">Total Savings:</span><span id="monthly-savings" class="font-bold text-blue-800 text-lg">0.00</span></div>
+                    </div>
+                </div>
+                <div class="card p-6">
+                     <h2 class="text-xl font-semibold text-slate-700 mb-4">Summary Chart</h2>
+                     <div class="bg-white rounded-lg"><canvas id="summary-chart"></canvas></div>
+                </div>
+            </div>
+            <!-- Right Column: Data Table and Export -->
+            <div class="lg:col-span-2 card p-6">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+                    <h2 id="entries-title" class="text-xl font-semibold text-slate-700">Entries</h2>
+                    <div class="flex gap-2">
+                        <button id="manage-category-btn" class="btn btn-primary">Manage Categories</button>
+                        <button id="export-btn" class="btn btn-secondary">Export Sheet</button>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-slate-200">
+                        <thead id="table-head" class="bg-slate-50"></thead>
+                        <tbody id="data-table" class="bg-white divide-y divide-slate-200"></tbody>
+                        <tfoot id="table-footer" class="total-row"></tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div id="no-sheets-view" class="hidden text-center p-10 card">
+            <h2 class="text-2xl font-semibold text-slate-700">Welcome!</h2>
+            <p class="text-slate-500 mt-2">You don't have any sheets yet. Click "Manage Sheets" to create your first one.</p>
+        </div>
+    </div>
+
+    <!-- Modals -->
+    <div id="sheet-manager-modal" class="modal-backdrop hidden">
+        <div class="modal-content">
+            <h3 class="text-2xl font-bold mb-4 text-slate-800">Manage Sheets</h3>
+            <div id="sheet-list" class="space-y-2 mb-4 max-h-60 overflow-y-auto p-1"></div>
+            <div class="flex space-x-2 border-t pt-4 mt-4">
+                <input type="text" id="new-sheet-name" placeholder="Add new sheet..." class="input-field w-full">
+                <button id="add-sheet-btn" class="btn btn-primary">Add</button>
+            </div>
+            <div class="mt-6 flex justify-end"><button id="close-sheet-manager-btn" class="btn bg-slate-200 hover:bg-slate-300 text-slate-700">Close</button></div>
+        </div>
+    </div>
+    <div id="category-modal" class="modal-backdrop hidden">
+        <div class="modal-content">
+            <h3 class="text-2xl font-bold mb-4 text-slate-800">Manage Expense Categories</h3>
+            <div id="category-list" class="space-y-2 mb-4 max-h-48 overflow-y-auto p-1"></div>
+            <div class="flex space-x-2 border-t pt-4 mt-4">
+                <input type="text" id="new-category-name" placeholder="Add new category..." class="input-field w-full">
+                <button id="save-category-btn" class="btn btn-primary">Add</button>
+            </div>
+            <div class="mt-6 flex justify-end"><button id="close-category-modal-btn" class="btn bg-slate-200 hover:bg-slate-300 text-slate-700">Close</button></div>
+        </div>
+    </div>
+    <div id="confirm-modal" class="modal-backdrop hidden">
+        <div class="modal-content">
+            <h3 class="text-2xl font-bold mb-4 text-slate-800">Confirm Action</h3>
+            <p id="confirm-modal-text" class="mb-4 text-slate-600">Are you sure?</p>
+            <div class="mt-6 flex justify-end space-x-2">
+                <button id="confirm-cancel-btn" class="btn bg-slate-200 hover:bg-slate-300 text-slate-700">Cancel</button>
+                <button id="confirm-action-btn" class="btn btn-danger">Confirm</button>
+            </div>
+        </div>
+    </div>
+    <div id="rename-modal" class="modal-backdrop hidden">
+        <div class="modal-content">
+            <h3 class="text-2xl font-bold mb-4 text-slate-800">Rename Sheet</h3>
+            <input type="text" id="rename-sheet-input" class="input-field w-full">
+            <div class="mt-6 flex justify-end space-x-2">
+                <button id="rename-cancel-btn" class="btn bg-slate-200 hover:bg-slate-300 text-slate-700">Cancel</button>
+                <button id="rename-save-btn" class="btn btn-primary">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        let appData = {};
+        let chart;
+        let actionToConfirm = null;
+        let sheetToRenameId = null;
+
+        const sheetTabsContainer = document.getElementById('sheet-tabs-container');
+        const financeForm = document.getElementById('finance-form');
+        const dynamicExpenseFields = document.getElementById('dynamic-expense-fields');
+        const tableHead = document.getElementById('table-head');
+        const dataTable = document.getElementById('data-table');
+        const tableFooter = document.getElementById('table-footer');
+        const exportBtn = document.getElementById('export-btn');
+        const entriesTitle = document.getElementById('entries-title');
+        const mainContent = document.getElementById('main-content');
+        const noSheetsView = document.getElementById('no-sheets-view');
+
+        const categoryModal = document.getElementById('category-modal');
+        const manageCategoryBtn = document.getElementById('manage-category-btn');
+        const closeCategoryModalBtn = document.getElementById('close-category-modal-btn');
+        const saveCategoryBtn = document.getElementById('save-category-btn');
+        const newCategoryNameInput = document.getElementById('new-category-name');
+        const categoryList = document.getElementById('category-list');
+        
+        const sheetManagerModal = document.getElementById('sheet-manager-modal');
+        const manageSheetsBtn = document.getElementById('manage-sheets-btn');
+        const closeSheetManagerBtn = document.getElementById('close-sheet-manager-btn');
+        const addSheetBtn = document.getElementById('add-sheet-btn');
+        const newSheetNameInput = document.getElementById('new-sheet-name');
+        const sheetList = document.getElementById('sheet-list');
+
+        const confirmModal = document.getElementById('confirm-modal');
+        const confirmModalText = document.getElementById('confirm-modal-text');
+        const confirmCancelBtn = document.getElementById('confirm-cancel-btn');
+        const confirmActionBtn = document.getElementById('confirm-action-btn');
+
+        const renameModal = document.getElementById('rename-modal');
+        const renameSheetInput = document.getElementById('rename-sheet-input');
+        const renameCancelBtn = document.getElementById('rename-cancel-btn');
+        const renameSaveBtn = document.getElementById('rename-save-btn');
+
+        const loadData = () => {
+            const data = JSON.parse(localStorage.getItem('financeTrackerMultiSheet')) || {
+                sheets: [],
+                activeSheetId: null
+            };
+            if (data.sheets.length > 0 && (!data.activeSheetId || !data.sheets.find(s => s.id === data.activeSheetId))) {
+                data.activeSheetId = data.sheets[0].id;
+            }
+            appData = data;
+        };
+
+        const saveData = () => {
+            localStorage.setItem('financeTrackerMultiSheet', JSON.stringify(appData));
+        };
+
+        const getActiveSheet = () => {
+            if (!appData.sheets || appData.sheets.length === 0) return null;
+            return appData.sheets.find(sheet => sheet.id === appData.activeSheetId);
+        };
+
+        const showConfirmation = (text, action) => {
+            confirmModalText.textContent = text;
+            actionToConfirm = action;
+            confirmModal.classList.remove('hidden');
+            confirmActionBtn.classList.remove('hidden');
+            confirmCancelBtn.textContent = 'Cancel';
+        };
+        
+        const showAlert = (text) => {
+            confirmModalText.textContent = text;
+            confirmActionBtn.classList.add('hidden');
+            confirmCancelBtn.textContent = 'OK';
+            confirmModal.classList.remove('hidden');
+            actionToConfirm = null; // No action on alert
+        };
+
+        confirmCancelBtn.addEventListener('click', () => {
+            confirmModal.classList.add('hidden');
+            actionToConfirm = null;
+        });
+
+        confirmActionBtn.addEventListener('click', () => {
+            if (actionToConfirm) actionToConfirm();
+            confirmModal.classList.add('hidden');
+            actionToConfirm = null;
+        });
+
+        const renderApp = () => {
+            const activeSheet = getActiveSheet();
+            renderSheetTabs();
+            if (!activeSheet) {
+                mainContent.classList.add('hidden');
+                noSheetsView.classList.remove('hidden');
+                return;
+            }
+            mainContent.classList.remove('hidden');
+            noSheetsView.classList.add('hidden');
+            
+            entriesTitle.textContent = `${activeSheet.name} - Entries`;
+            renderFormFields(activeSheet.categories);
+            renderTable(activeSheet.entries, activeSheet.categories);
+            updateSummary(activeSheet.entries);
+            updateChart(activeSheet.entries);
+        };
+
+        const renderSheetTabs = () => {
+            sheetTabsContainer.innerHTML = '';
+            appData.sheets.forEach(sheet => {
+                const tab = document.createElement('div');
+                tab.className = `sheet-tab ${sheet.id === appData.activeSheetId ? 'active' : ''}`;
+                tab.textContent = sheet.name;
+                tab.dataset.sheetId = sheet.id;
+                tab.addEventListener('click', () => {
+                    appData.activeSheetId = parseInt(tab.dataset.sheetId);
+                    saveData();
+                    renderApp();
+                });
+                sheetTabsContainer.appendChild(tab);
+            });
+        };
+
+        const renderFormFields = (categories) => {
+            dynamicExpenseFields.innerHTML = '';
+            categories.forEach(cat => {
+                const fieldId = `expense-${cat.toLowerCase().replace(/[^a-z0-9]/gi, '-')}`;
+                dynamicExpenseFields.innerHTML += `
+                    <div>
+                        <label for="${fieldId}" class="block text-sm font-medium text-slate-600">${cat} Expense</label>
+                        <input type="number" id="${fieldId}" data-category="${cat}" placeholder="0.00" class="input-field mt-1 expense-input" value="0">
+                    </div>`;
+            });
+        };
+
+        const renderTable = (entries, categories) => {
+            let headHTML = '<tr><th class="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Date</th><th class="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider header-income">Income</th>';
+            categories.forEach(cat => headHTML += `<th class="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider header-expense">${cat}</th>`);
+            headHTML += '<th class="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider header-expense">Total Exp.</th><th class="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider header-balance">Balance</th><th class="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Actions</th></tr>';
+            tableHead.innerHTML = headHTML;
+
+            dataTable.innerHTML = '';
+            if (entries.length === 0) {
+                dataTable.innerHTML = `<tr><td colspan="${categories.length + 5}" class="text-center py-4 text-slate-500">No entries in this sheet yet.</td></tr>`;
+            } else {
+                entries.forEach((entry, index) => {
+                    let rowHTML = `<td class="px-4 py-3 whitespace-nowrap text-sm text-slate-700">${entry.date}</td><td class="px-4 py-3 whitespace-nowrap text-sm text-emerald-600 font-medium">${entry.income.toFixed(2)}</td>`;
+                    categories.forEach(cat => rowHTML += `<td class="px-4 py-3 whitespace-nowrap text-sm text-rose-600">${(entry.expenses[cat] || 0).toFixed(2)}</td>`);
+                    rowHTML += `<td class="px-4 py-3 whitespace-nowrap text-sm text-rose-600 font-medium">${entry.totalExpenses.toFixed(2)}</td><td class="px-4 py-3 whitespace-nowrap text-sm text-blue-600 font-medium">${entry.balance.toFixed(2)}</td><td class="px-4 py-3 whitespace-nowrap text-sm"><button onclick="window.deleteEntry(${index})" class="text-slate-500 hover:text-red-600">Delete</button></td>`;
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-slate-50';
+                    row.innerHTML = rowHTML;
+                    dataTable.appendChild(row);
+                });
+            }
+
+            let footerHTML = '<tr><td class="px-4 py-3 text-sm">TOTAL</td><td id="total-income" class="px-4 py-3 text-sm">0.00</td>';
+            categories.forEach(cat => footerHTML += `<td id="total-${cat.toLowerCase().replace(/[^a-z0-9]/gi, '-')}" class="px-4 py-3 text-sm">0.00</td>`);
+            footerHTML += '<td id="total-expenses" class="px-4 py-3 text-sm">0.00</td><td id="total-balance" class="px-4 py-3 text-sm">0.00</td><td class="px-4 py-3"></td></tr>';
+            tableFooter.innerHTML = footerHTML;
+        };
+
+        const updateSummary = (entries) => {
+            const totalIncome = entries.reduce((sum, e) => sum + e.income, 0);
+            const totalExpenses = entries.reduce((sum, e) => sum + e.totalExpenses, 0);
+            
+            document.getElementById('monthly-income').textContent = totalIncome.toFixed(2);
+            document.getElementById('monthly-expenses').textContent = totalExpenses.toFixed(2);
+            document.getElementById('monthly-savings').textContent = (totalIncome - totalExpenses).toFixed(2);
+            
+            const activeSheet = getActiveSheet();
+            if (!activeSheet) return;
+
+            document.getElementById('total-income').textContent = totalIncome.toFixed(2);
+            document.getElementById('total-expenses').textContent = totalExpenses.toFixed(2);
+            document.getElementById('total-balance').textContent = (totalIncome - totalExpenses).toFixed(2);
+            activeSheet.categories.forEach(cat => {
+                const total = entries.reduce((sum, e) => sum + (e.expenses[cat] || 0), 0);
+                const cellId = `total-${cat.toLowerCase().replace(/[^a-z0-9]/gi, '-')}`;
+                if(document.getElementById(cellId)) document.getElementById(cellId).textContent = total.toFixed(2);
+            });
+        };
+
+        const updateChart = (entries) => {
+            const totalIncome = entries.reduce((sum, e) => sum + e.income, 0);
+            const totalExpenses = entries.reduce((sum, e) => sum + e.totalExpenses, 0);
+            const ctx = document.getElementById('summary-chart').getContext('2d');
+            if (chart) chart.destroy();
+            chart = new Chart(ctx, {
+                type: 'doughnut',
+                data: { labels: ['Total Income', 'Total Expenses'], datasets: [{ data: [totalIncome > 0 ? totalIncome : 1, totalExpenses], backgroundColor: ['#10b981', '#f43f5e'], borderColor: ['#fff'], borderWidth: 4 }] },
+                options: { responsive: true, cutout: '70%', plugins: { legend: { display: false } } }
+            });
+        };
+
+        financeForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const activeSheet = getActiveSheet();
+            if (!activeSheet) return;
+            const newEntry = { date: document.getElementById('date').value, income: parseFloat(document.getElementById('income').value) || 0, expenses: {}, totalExpenses: 0, balance: 0 };
+            document.querySelectorAll('.expense-input').forEach(input => {
+                const category = input.dataset.category;
+                const value = parseFloat(input.value) || 0;
+                newEntry.expenses[category] = value;
+                newEntry.totalExpenses += value;
+            });
+            newEntry.balance = newEntry.income - newEntry.totalExpenses;
+            activeSheet.entries.push(newEntry);
+            activeSheet.entries.sort((a, b) => new Date(b.date) - new Date(a.date));
+            saveData();
+            renderApp();
+            financeForm.reset();
+            document.getElementById('date').valueAsDate = new Date();
+        });
+
+        window.deleteEntry = (index) => {
+            showConfirmation('Are you sure you want to delete this entry?', () => {
+                const activeSheet = getActiveSheet();
+                if (activeSheet) {
+                    activeSheet.entries.splice(index, 1);
+                    saveData();
+                    renderApp();
+                }
+            });
+        };
+
+        const renderCategoryManager = () => {
+            const activeSheet = getActiveSheet();
+            if (!activeSheet) return;
+            categoryList.innerHTML = '';
+            activeSheet.categories.forEach(cat => {
+                categoryList.innerHTML += `<div class="flex justify-between items-center p-2 bg-slate-100 rounded"><span>${cat}</span><button data-category-name="${cat}" class="delete-category-btn text-rose-500 hover:text-rose-700 font-bold text-lg">&times;</button></div>`;
+            });
+        };
+        manageCategoryBtn.addEventListener('click', () => { renderCategoryManager(); categoryModal.classList.remove('hidden'); });
+        closeCategoryModalBtn.addEventListener('click', () => categoryModal.classList.add('hidden'));
+        saveCategoryBtn.addEventListener('click', () => {
+            const activeSheet = getActiveSheet();
+            const newCategory = newCategoryNameInput.value.trim();
+            if (newCategory && !activeSheet.categories.map(c => c.toLowerCase()).includes(newCategory.toLowerCase())) {
+                activeSheet.categories.push(newCategory);
+                newCategoryNameInput.value = '';
+                saveData();
+                renderCategoryManager();
+                renderApp();
+            }
+        });
+        categoryList.addEventListener('click', (e) => {
+            if (e.target.classList.contains('delete-category-btn')) {
+                const catName = e.target.dataset.categoryName;
+                showConfirmation(`Delete category "${catName}"? This will remove it from all entries in this sheet.`, () => {
+                    const activeSheet = getActiveSheet();
+                    activeSheet.categories = activeSheet.categories.filter(c => c !== catName);
+                    activeSheet.entries.forEach(entry => {
+                        if (entry.expenses[catName]) {
+                            entry.totalExpenses -= entry.expenses[catName];
+                            entry.balance = entry.income - entry.totalExpenses;
+                            delete entry.expenses[catName];
+                        }
+                    });
+                    saveData();
+                    renderCategoryManager();
+                    renderApp();
+                });
+            }
+        });
+
+        const renderSheetManager = () => {
+            sheetList.innerHTML = '';
+            appData.sheets.forEach(sheet => {
+                sheetList.innerHTML += `
+                    <div class="flex justify-between items-center p-2 bg-slate-100 rounded">
+                        <span class="font-medium text-slate-700">${sheet.name}</span>
+                        <div class="space-x-2">
+                            <button data-sheet-id="${sheet.id}" class="rename-sheet-btn text-blue-500 hover:text-blue-700 font-semibold">Rename</button>
+                            <button data-sheet-id="${sheet.id}" class="delete-sheet-btn text-rose-500 hover:text-rose-700 font-semibold">Delete</button>
+                        </div>
+                    </div>`;
+            });
+        };
+        manageSheetsBtn.addEventListener('click', () => { renderSheetManager(); sheetManagerModal.classList.remove('hidden'); });
+        closeSheetManagerBtn.addEventListener('click', () => sheetManagerModal.classList.add('hidden'));
+        addSheetBtn.addEventListener('click', () => {
+            const name = newSheetNameInput.value.trim();
+            if (name) {
+                const newSheet = { id: Date.now(), name, entries: [], categories: ['General', 'Miscellaneous'] };
+                appData.sheets.push(newSheet);
+                appData.activeSheetId = newSheet.id;
+                newSheetNameInput.value = '';
+                saveData();
+                renderSheetManager();
+                renderApp();
+            }
+        });
+
+        sheetList.addEventListener('click', (e) => {
+            const renameBtn = e.target.closest('.rename-sheet-btn');
+            const deleteBtn = e.target.closest('.delete-sheet-btn');
+
+            if (renameBtn) {
+                const sheetId = parseInt(renameBtn.dataset.sheetId);
+                const sheet = appData.sheets.find(s => s.id === sheetId);
+                if (sheet) {
+                    sheetToRenameId = sheetId;
+                    renameSheetInput.value = sheet.name;
+                    renameModal.classList.remove('hidden');
+                }
+            }
+
+            if (deleteBtn) {
+                const sheetId = parseInt(deleteBtn.dataset.sheetId);
+                if (appData.sheets.length <= 1) {
+                    showAlert("You cannot delete the last sheet.");
+                    return;
+                }
+                showConfirmation('Are you sure you want to delete this sheet and all its data?', () => {
+                    appData.sheets = appData.sheets.filter(s => s.id !== sheetId);
+                    if (appData.activeSheetId === sheetId) {
+                        appData.activeSheetId = appData.sheets.length > 0 ? appData.sheets[0].id : null;
+                    }
+                    saveData();
+                    renderSheetManager();
+                    renderApp();
+                });
+            }
+        });
+
+        renameCancelBtn.addEventListener('click', () => {
+            renameModal.classList.add('hidden');
+            sheetToRenameId = null;
+        });
+
+        renameSaveBtn.addEventListener('click', () => {
+            const newName = renameSheetInput.value.trim();
+            if (newName && sheetToRenameId) {
+                const sheet = appData.sheets.find(s => s.id === sheetToRenameId);
+                if (sheet) {
+                    sheet.name = newName;
+                    saveData();
+                    renderSheetManager();
+                    renderApp();
+                    renameModal.classList.add('hidden');
+                    sheetToRenameId = null;
+                }
+            }
+        });
+
+        exportBtn.addEventListener('click', () => {
+            const activeSheet = getActiveSheet();
+            if (!activeSheet || activeSheet.entries.length === 0) {
+                showAlert('No data in this sheet to export.');
+                return;
+            }
+            const headers = ['Date', 'Income', ...activeSheet.categories, 'Total Expenses', 'Balance'];
+            const data = activeSheet.entries.map(e => {
+                const row = [e.date, e.income];
+                activeSheet.categories.forEach(cat => row.push(e.expenses[cat] || 0));
+                row.push(e.totalExpenses, e.balance);
+                return row;
+            });
+            const worksheet = XLSX.utils.aoa_to_sheet([headers, ...data]);
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, activeSheet.name);
+            XLSX.writeFile(workbook, `${activeSheet.name}_Export.xlsx`);
+        });
+
+        loadData();
+        renderApp();
+        if(getActiveSheet()){
+            document.getElementById('date').valueAsDate = new Date();
+        }
+    });
+    </script>
+</body>
+</html>
